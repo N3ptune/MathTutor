@@ -16,7 +16,7 @@ def _get_client() -> openai.OpenAI:
 async def send_ai_request(messages: list[dict], use_vision: bool = False) -> str:
     def call_openai():
         response = _get_client().responses.create(
-            model = "gpt-5" if use_vision else "gpt-5-mini",
+                        model = "gpt-6.2-sol" if use_vision else "gpt-6.1-terra",
             input = messages
         )
         return response.output_text
