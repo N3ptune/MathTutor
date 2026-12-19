@@ -43,7 +43,7 @@ jobs:
         run: terraform init
 
       - name: Terraform Plan
-        run: terraform plan -var="github_repo=${{ github.repository }}" -out=tfplan
+        run: terraform plan -var="github_repo=${{ github.repository }}" -var="alert_email=${{ secrets.ALERT_EMAIL }}" -out=tfplan
 
       # CI can't write IAM. Stop before a partial apply and list what to apply locally.
       - name: Block IAM changes

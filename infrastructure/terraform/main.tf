@@ -51,3 +51,12 @@ module "iam" {
   ecr_repository_arn      = module.ecr.repository_arn
   apprunner_service_arn   = module.apprunner.service_arn
 }
+
+module "monitoring" {
+  source                 = "./modules/monitoring"
+  name_prefix            = local.name_prefix
+  alert_email            = var.alert_email
+  monthly_budget_usd     = var.monthly_budget_usd
+  apprunner_service_name = module.apprunner.service_name
+  apprunner_service_id   = module.apprunner.service_id
+}
