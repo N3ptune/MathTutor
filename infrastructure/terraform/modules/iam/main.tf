@@ -303,11 +303,18 @@ resource "aws_iam_role_policy" "monitoring_deploy" {
           "sns:TagResource",
           "sns:UntagResource",
           "sns:Subscribe",
+        ]
+        Resource = "arn:aws:sns:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:${var.name_prefix}-*"
+      },
+      # These SNS actions don't support resource-level scoping.
+      {
+        Effect = "Allow"
+        Action = [
           "sns:Unsubscribe",
           "sns:GetSubscriptionAttributes",
           "sns:SetSubscriptionAttributes",
         ]
-        Resource = "arn:aws:sns:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:${var.name_prefix}-*"
+        Resource = "*"
       },
       {
         Effect = "Allow"
