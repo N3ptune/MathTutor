@@ -176,6 +176,8 @@ resource "aws_iam_role_policy" "terraform_deploy" {
         ]
         Resource = "arn:aws:dynamodb:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:table/mathtutor-terraform-locks"
       },
+      # IAM is read-only so this role can't rewrite its own permissions.
+      # Apply IAM changes locally with admin credentials.
       {
         Effect = "Allow"
         Action = [
@@ -183,27 +185,28 @@ resource "aws_iam_role_policy" "terraform_deploy" {
           "iam:GetRolePolicy",
           "iam:ListRolePolicies",
           "iam:ListAttachedRolePolicies",
-          "iam:CreateRole",
-          "iam:UpdateRole",
-          "iam:DeleteRole",
-          "iam:PutRolePolicy",
-          "iam:DeleteRolePolicy",
-          "iam:AttachRolePolicy",
-          "iam:DetachRolePolicy",
-          "iam:PassRole",
-          "iam:TagRole",
-          "iam:UntagRole",
           "iam:GetOpenIDConnectProvider",
-          "iam:CreateOpenIDConnectProvider",
-          "iam:DeleteOpenIDConnectProvider",
-          "iam:UpdateOpenIDConnectProviderThumbprint",
-          "iam:TagOpenIDConnectProvider",
           "iam:ListOpenIDConnectProviderTags",
         ]
         Resource = [
           "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.name_prefix}-*",
           "arn:aws:iam::${data.aws_caller_identity.current.account_id}:oidc-provider/token.actions.githubusercontent.com",
         ]
+      },
+      {
+        Effect = "Allow"
+        Action = [
+          "iam:PassRole",
+        ]
+        Resource = [
+          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.name_prefix}-apprunner-instance",
+          "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.name_prefix}-apprunner-ecr-access",
+        ]
+        Condition = {
+          StringEquals = {
+            "iam:PassedToService" = "apprunner.amazonaws.com"
+          }
+        }
       },
       {
         Effect = "Allow"

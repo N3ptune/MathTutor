@@ -37,12 +37,23 @@ jobs:
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "~> 1.5"
+          terraform_wrapper: false
 
       - name: Terraform Init
         run: terraform init
 
       - name: Terraform Plan
         run: terraform plan -var="github_repo=${{ github.repository }}" -out=tfplan
+
+      # CI can't write IAM. Stop before a partial apply and list what to apply locally.
+      - name: Block IAM changes
+        run: |
+          iam=$(terraform show -json tfplan | jq -r '.resource_changes[]? | select(.type | startswith("aws_iam_")) | select(.change.actions != ["no-op"] and .change.actions != ["read"]) | .address')
+          if [ -n "$iam" ]; then
+            echo "::error::This plan changes IAM, which CI can't apply. Run terraform apply locally, then re-run this workflow."
+            echo "$iam"
+            exit 1
+          fi
 
       - name: Terraform Apply
         run: terraform apply -auto-approve tfplan
