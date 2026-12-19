@@ -1,4 +1,4 @@
-from app.config import SUPABASE_URL, SUPABASE_ANON_KEY
+from app.config import SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY
 import httpx
 
 # Requests to Supabase carry the signed-in user's token, so row-level security applies to them
@@ -6,6 +6,18 @@ def _user_headers(access_token: str) -> dict:
     return {
         "apikey": SUPABASE_ANON_KEY,
         "Authorization": f"Bearer {access_token}",
+    }
+
+
+# Bypasses row-level security. Only for tables users must not write themselves
+# (graded attempts, proficiency, exam questions/attempts/responses). Callers must
+# scope every write to the verified user's own userId.
+def _service_headers() -> dict:
+    if not SUPABASE_SERVICE_ROLE_KEY:
+        raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY is not set")
+    return {
+        "apikey": SUPABASE_SERVICE_ROLE_KEY,
+        "Authorization": f"Bearer {SUPABASE_SERVICE_ROLE_KEY}",
     }
 
 # Queries supabase to find the problem text

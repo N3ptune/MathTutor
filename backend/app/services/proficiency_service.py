@@ -1,5 +1,5 @@
 from app.config import SUPABASE_URL
-from app.services.supabase_service import _user_headers
+from app.services.supabase_service import _user_headers, _service_headers
 import httpx
 
 # Practice alone can only push proficiency this high; passing the section's exam unlocks 100
@@ -34,7 +34,8 @@ async def get_problem_section_id(problem_id: int, access_token: str) -> int:
 
 async def record_problem_attempt(user_id: int, problem_id: int, attempt: dict, access_token: str) -> None:
     url = f"{SUPABASE_URL}/rest/v1/user_problem_attempt"
-    headers = {**_user_headers(access_token), "Content-Type": "application/json"}
+    # Service role: students can't insert attempts themselves, or they could mark any problem correct
+    headers = {**_service_headers(), "Content-Type": "application/json"}
     payload = {"userId": user_id, "problemId": problem_id, **attempt}
     async with httpx.AsyncClient() as client:
         resp = await client.post(url, headers=headers, json=payload)
@@ -73,8 +74,9 @@ async def _get_correctly_solved_course_problem_ids(user_id: int, section_id: int
 
 async def _upsert_proficiency(user_id: int, section_id: int, rating: float, exam_passed: bool, access_token: str) -> dict:
     payload = {"userId": user_id, "sectionId": section_id, "rating": rating, "examPassed": exam_passed}
+    # Service role: students can only read their proficiency, never write it
     headers = {
-        **_user_headers(access_token),
+        **_service_headers(),
         "Content-Type": "application/json",
         "Prefer": "resolution=merge-duplicates,return=representation",
     }
