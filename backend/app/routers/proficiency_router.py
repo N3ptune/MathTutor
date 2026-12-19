@@ -5,7 +5,7 @@ from pydantic import BaseModel
 
 from app.auth import require_user
 from app.services.proficiency_service import get_app_user_id
-from app.workers.proficiency_exam_worker import start_exam_attempt, submit_exam_attempt
+from app.workers.proficiency_exam_worker import ExamSubmitError, start_exam_attempt, submit_exam_attempt
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,8 @@ async def exam_submit(body: ExamSubmitRequest, user: dict = Depends(require_user
         app_user_id = await get_app_user_id(user["access_token"], user["id"])
         answers = [a.model_dump() for a in body.answers]
         return await submit_exam_attempt(app_user_id, body.examAttemptId, answers, user["access_token"])
+    except ExamSubmitError as e:
+        raise HTTPException(status_code=e.status_code, detail=str(e))
     except Exception:
         logger.exception("Failed to submit proficiency exam")
         raise HTTPException(status_code=500, detail="Couldn't grade the exam right now. Please try again.")
