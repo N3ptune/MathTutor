@@ -6,7 +6,7 @@ import httpx
 
 from app.config import SUPABASE_URL
 from app.services.ai_service import send_ai_request
-from app.services.supabase_service import get_section_name, _user_headers
+from app.services.supabase_service import get_section_name, _user_headers, _service_headers
 from app.services.proficiency_service import (
     EXAM_PASS_THRESHOLD,
     EXAM_QUESTION_BANK_SIZE,
@@ -41,7 +41,8 @@ Return only JSON in this format:
     data = json.loads(raw_response)
 
     url = f"{SUPABASE_URL}/rest/v1/proficiency_exam_question"
-    headers = {**_user_headers(access_token), "Content-Type": "application/json", "Prefer": "return=representation"}
+    # Service role: the shared question bank is written only by the backend
+    headers = {**_service_headers(), "Content-Type": "application/json", "Prefer": "return=representation"}
     inserted = []
     async with httpx.AsyncClient() as client:
         for question in data["questions"]:
@@ -62,7 +63,8 @@ async def start_exam_attempt(user_id: int, section_id: int, access_token: str) -
     questions = random.sample(bank, min(EXAM_QUESTIONS_PER_ATTEMPT, len(bank)))
 
     url = f"{SUPABASE_URL}/rest/v1/proficiency_exam_attempt"
-    headers = {**_user_headers(access_token), "Content-Type": "application/json", "Prefer": "return=representation"}
+    # Service role: students can't create attempts directly (they could insert one already passed)
+    headers = {**_service_headers(), "Content-Type": "application/json", "Prefer": "return=representation"}
     payload = {"userId": user_id, "sectionId": section_id}
     async with httpx.AsyncClient() as client:
         resp = await client.post(url, headers=headers, json=payload)
@@ -126,7 +128,8 @@ async def submit_exam_attempt(user_id: int, exam_attempt_id: int, answers: list[
         })
 
     response_url = f"{SUPABASE_URL}/rest/v1/proficiency_exam_response"
-    response_headers = {**_user_headers(access_token), "Content-Type": "application/json"}
+    # Service role: graded responses are written only by the backend
+    response_headers = {**_service_headers(), "Content-Type": "application/json"}
     async with httpx.AsyncClient() as client:
         for row in graded:
             resp = await client.post(response_url, headers=response_headers, json=row)
@@ -136,7 +139,8 @@ async def submit_exam_attempt(user_id: int, exam_attempt_id: int, answers: list[
     passed = score >= EXAM_PASS_THRESHOLD
 
     attempt_url = f"{SUPABASE_URL}/rest/v1/proficiency_exam_attempt?examAttemptId=eq.{exam_attempt_id}&userId=eq.{user_id}"
-    attempt_headers = {**_user_headers(access_token), "Content-Type": "application/json", "Prefer": "return=representation"}
+    # Service role bypasses RLS, so the userId filter in attempt_url is what keeps this to the caller's own attempt
+    attempt_headers = {**_service_headers(), "Content-Type": "application/json", "Prefer": "return=representation"}
     attempt_payload = {
         "score": score,
         "passed": passed,

@@ -3,8 +3,10 @@
 -- Column names are quoted because the app uses camelCase ("userId", "courseId", ...).
 -- If your live tables use different casing, adjust the quoted names to match.
 --
--- The frontend and backend both call Supabase as the signed-in user (the backend forwards
--- the user's access token), so every policy below is for the `authenticated` role.
+-- The frontend and backend call Supabase as the signed-in user (the backend forwards the
+-- user's access token), so every policy below is for the `authenticated` role. Scores and
+-- exam data (attempts, proficiency, exam questions/attempts/responses) have no write
+-- policies: only the backend writes them, with the service-role key, which bypasses RLS.
 -- Anonymous callers get nothing.
 
 alter table public.users                     enable row level security;
@@ -20,12 +22,29 @@ alter table public.proficiency_exam_response enable row level security;
 
 -- ---------------------------------------------------------------------------
 -- users: you can only see and change your own row.
--- The sign-in upsert matches by email (old rows can carry a stale auth_uid), so the
--- policies match on email OR auth_uid.
+-- The sign-in upsert matches by email so legacy (pre-Supabase-Auth) rows with a stale
+-- auth_uid get linked forward. Email matching applies only to those unlinked rows.
 -- ---------------------------------------------------------------------------
+create or replace function public.users_row_is_unlinked(row_auth_uid text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, auth
+as $$
+  select row_auth_uid is null
+      or not exists (select 1 from auth.users a where a.id::text = row_auth_uid)
+$$;
+
+revoke all on function public.users_row_is_unlinked(text) from public, anon;
+grant execute on function public.users_row_is_unlinked(text) to authenticated;
+
 create policy "users: read own row" on public.users
   for select to authenticated
-  using (email = (auth.jwt() ->> 'email') or auth_uid::text = auth.uid()::text);
+  using (
+    auth_uid::text = auth.uid()::text
+    or (email = (auth.jwt() ->> 'email') and public.users_row_is_unlinked(auth_uid::text))
+  );
 
 create policy "users: insert own row" on public.users
   for insert to authenticated
@@ -33,7 +52,10 @@ create policy "users: insert own row" on public.users
 
 create policy "users: update own row" on public.users
   for update to authenticated
-  using (email = (auth.jwt() ->> 'email') or auth_uid::text = auth.uid()::text)
+  using (
+    auth_uid::text = auth.uid()::text
+    or (email = (auth.jwt() ->> 'email') and public.users_row_is_unlinked(auth_uid::text))
+  )
   with check (email = (auth.jwt() ->> 'email') and auth_uid::text = auth.uid()::text);
 
 -- Helper: the app-level "userId" of whoever is calling. SECURITY DEFINER so it can read
@@ -49,6 +71,9 @@ as $$
   where auth_uid::text = auth.uid()::text
   limit 1
 $$;
+
+revoke all on function public.current_app_user_id() from public, anon;
+grant execute on function public.current_app_user_id() to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- course / section / problem: any signed-in user can read.
@@ -86,63 +111,45 @@ create policy "user_course: unenroll self" on public.user_course
   using ("userId" = public.current_app_user_id());
 
 -- ---------------------------------------------------------------------------
--- user_problem_attempt: an append-only log of graded attempts. Own rows only.
+-- user_problem_attempt: an append-only log of graded attempts. Read own rows only;
+-- the backend inserts them with the service role after grading.
 -- ---------------------------------------------------------------------------
 create policy "user_problem_attempt: read own" on public.user_problem_attempt
   for select to authenticated
   using ("userId" = public.current_app_user_id());
 
-create policy "user_problem_attempt: insert own" on public.user_problem_attempt
-  for insert to authenticated
-  with check ("userId" = public.current_app_user_id());
-
 -- ---------------------------------------------------------------------------
--- proficiency: one row per user per section. Own rows only. Backend upserts this
--- (insert on first attempt, update as the rolling score changes), using the caller's token.
+-- proficiency: one row per user per section. Read own rows only; the backend upserts
+-- it with the service role as the score changes.
 -- ---------------------------------------------------------------------------
 create policy "proficiency: read own" on public.proficiency
   for select to authenticated
   using ("userId" = public.current_app_user_id());
 
-create policy "proficiency: insert own" on public.proficiency
-  for insert to authenticated
-  with check ("userId" = public.current_app_user_id());
-
-create policy "proficiency: update own" on public.proficiency
-  for update to authenticated
-  using ("userId" = public.current_app_user_id())
-  with check ("userId" = public.current_app_user_id());
-
 -- ---------------------------------------------------------------------------
 -- proficiency_exam_question: a per-section question bank, generated on demand.
--- Readable/insertable by any signed-in user, same trust model as `problem` above.
+-- Readable by any signed-in user; only the backend (service role) adds questions.
 -- ---------------------------------------------------------------------------
 create policy "proficiency_exam_question: read" on public.proficiency_exam_question
   for select to authenticated using (true);
 
-create policy "proficiency_exam_question: insert" on public.proficiency_exam_question
-  for insert to authenticated with check (true);
-
 -- ---------------------------------------------------------------------------
--- proficiency_exam_attempt / proficiency_exam_response: own rows only.
+-- proficiency_exam_attempt / proficiency_exam_response: read own rows only; the
+-- backend creates and grades them with the service role.
 -- ---------------------------------------------------------------------------
 create policy "proficiency_exam_attempt: read own" on public.proficiency_exam_attempt
   for select to authenticated
   using ("userId" = public.current_app_user_id());
 
-create policy "proficiency_exam_attempt: insert own" on public.proficiency_exam_attempt
-  for insert to authenticated
-  with check ("userId" = public.current_app_user_id());
-
-create policy "proficiency_exam_attempt: update own" on public.proficiency_exam_attempt
-  for update to authenticated
-  using ("userId" = public.current_app_user_id())
-  with check ("userId" = public.current_app_user_id());
-
 create policy "proficiency_exam_response: read own" on public.proficiency_exam_response
   for select to authenticated
   using ("userId" = public.current_app_user_id());
 
-create policy "proficiency_exam_response: insert own" on public.proficiency_exam_response
-  for insert to authenticated
-  with check ("userId" = public.current_app_user_id());
+-- ---------------------------------------------------------------------------
+-- anon: no policy grants it rows, so it gets no table access at all.
+-- ---------------------------------------------------------------------------
+revoke all on all tables    in schema public from anon;
+revoke all on all sequences in schema public from anon;
+alter default privileges for role postgres in schema public revoke all on tables    from anon;
+alter default privileges for role postgres in schema public revoke all on sequences from anon;
+alter default privileges for role postgres in schema public revoke execute on functions from anon;
