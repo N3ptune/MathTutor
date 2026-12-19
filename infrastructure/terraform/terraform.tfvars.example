@@ -4,3 +4,6 @@ environment  = "prod"
 
 # Your GitHub repo in owner/repo format
 github_repo = "your-username/MathTutor"
+
+# Where alarms and budget alerts go (don't commit a real terraform.tfvars)
+alert_email = "you@example.com"
